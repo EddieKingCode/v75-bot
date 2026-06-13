@@ -605,79 +605,64 @@ class RiskManager:
 # ──────────────────────────────────────────────────────────────
 
 def run_backtest(df, model, cfg):
-    """
-    Simulates the full system on historical data.
-    Returns equity curve DataFrame and stats dict.
-    """
+    """Fast vectorized backtest using batch predictions."""
     log.info("Running backtest...")
-    capital    = cfg["capital"]
-    stake      = cfg["stake"]
-    payout     = cfg["payout_rate"]
-    conf_min   = cfg["confidence_min"]
-    max_dd_day = cfg["max_daily_loss"]
-    max_consec = cfg["max_consec_loss"]
-    min_equity = cfg["min_equity"]
-    seq        = cfg["seq_len"]
+    capital  = cfg["capital"]
+    stake    = cfg["stake"]
+    payout   = cfg["payout_rate"]
+    seq      = cfg["seq_len"]
 
     X = df[FEATURE_COLS].values
     y = (df["Close"].shift(-1) > df["Close"]).astype(int).fillna(0).values
-    X_sc_mlp = model.scaler_mlp.transform(X)
-    X_sc_xgb = model.scaler_xgb.transform(X)
 
-    equity      = capital
-    daily_start = capital
-    consec      = 0
-    day_pnl     = 0.0
-    trades=wins=losses = 0
+    X_sc_xgb  = model.scaler_xgb.transform(X)
+    xgb_probs = model.xgb.predict_proba(X_sc_xgb)[:, 1]
+
+    X_sc_mlp  = model.scaler_mlp.transform(X)
+    mlp_inputs = np.array([X_sc_mlp[i-seq:i].flatten() for i in range(seq, len(X))])
+    mlp_probs  = model.mlp.predict_proba(mlp_inputs)[:, 1]
+
+    xgb_al = xgb_probs[seq:]
+    mlp_al = mlp_probs[:len(xgb_al)]
+    y_al   = y[seq:seq + len(xgb_al)]
+    idx_al = df.index[seq:seq + len(xgb_al)]
+
+    ens    = model.xgb_weight * xgb_al + model.mlp_weight * mlp_al
+    conf   = np.maximum(ens, 1 - ens)
+    preds  = (ens > 0.5).astype(int)
+
+    equity = capital; consec = 0
+    daily_start = capital; last_date = None
+    trades = wins = losses = 0
     equity_curve = []
-    last_date    = None
 
-    for i in range(seq, len(X)-1):
-        today = df.index[i].date()
+    for i in range(len(preds) - 1):
+        today = idx_al[i].date()
         if last_date != today:
-            daily_start = equity; day_pnl=0.0; last_date=today
+            daily_start = equity; last_date = today
+        daily_loss = (daily_start - equity) / (daily_start + 1e-9)
+        skip = (conf[i] < cfg["confidence_min"] or equity < cfg["min_equity"]
+                or equity < stake or daily_loss >= cfg["max_daily_loss"]
+                or consec >= cfg["max_consec_loss"])
+        if not skip:
+            won = (preds[i] == y_al[i + 1])
+            if won:
+                equity += stake * payout; wins += 1; consec = 0
+            else:
+                equity -= stake; losses += 1; consec += 1
+            trades += 1
+        equity_curve.append(equity)
 
-        # Predict
-        xgb_prob  = model.xgb.predict_proba(X_sc_xgb[i:i+1])[0][1]
-        seq_input = X_sc_mlp[i-seq:i].flatten().reshape(1, -1)
-        mlp_prob  = model.mlp.predict_proba(seq_input)[0][1]
-        prob_buy  = model.xgb_weight*xgb_prob + model.mlp_weight*float(mlp_prob)
-        prob_sell = 1 - prob_buy
-        conf      = max(prob_buy, prob_sell)
-
-        # Risk checks
-        daily_loss = (daily_start-equity)/daily_start if daily_start>0 else 0
-        skip = (conf < conf_min or equity < min_equity or
-                equity < stake or daily_loss >= max_dd_day or consec >= max_consec)
-
-        if skip:
-            equity_curve.append({"time": df.index[i], "equity": equity, "trade": False})
-            continue
-
-        # Trade
-        pred  = 1 if prob_buy > 0.5 else 0
-        won   = (pred == y[i+1])
-        if won:
-            equity += stake * payout; day_pnl += stake*payout
-            wins += 1; consec = 0
-        else:
-            equity -= stake; day_pnl -= stake
-            losses += 1; consec += 1
-        trades += 1
-        equity_curve.append({"time": df.index[i], "equity": equity, "trade": True})
-
-    eq_df    = pd.DataFrame(equity_curve).set_index("time")
-    total_ret= (equity/capital-1)*100
-    wr        = wins/trades*100 if trades else 0
-    arr       = eq_df["equity"].values
+    eq_df     = pd.DataFrame({"equity": equity_curve}, index=idx_al[:len(equity_curve)])
+    total_ret = (equity / capital - 1) * 100
+    wr        = wins / trades * 100 if trades else 0
+    arr       = np.array(equity_curve)
     peak      = np.maximum.accumulate(arr)
-    max_dd    = ((peak-arr)/(peak+1e-9)).max()*100
-
-    stats = {"final_equity":equity, "total_return":total_ret,
-             "trades":trades, "wins":wins, "losses":losses,
-             "win_rate":wr, "max_drawdown":max_dd}
-
-    log.info(f"Backtest done: {total_ret:+.1f}% return | {wr:.1f}% win rate | {max_dd:.1f}% max DD")
+    max_dd    = ((peak - arr) / (peak + 1e-9)).max() * 100
+    stats     = {"final_equity": equity, "total_return": total_ret,
+                 "trades": trades, "wins": wins, "losses": losses,
+                 "win_rate": wr, "max_drawdown": max_dd}
+    log.info(f"Backtest done: {total_ret:+.1f}% | win rate {wr:.1f}% | max DD -{max_dd:.1f}%")
     return eq_df, stats
 
 
