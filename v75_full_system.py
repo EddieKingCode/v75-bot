@@ -621,8 +621,8 @@ def run_backtest(df, model, cfg):
 
     X = df[FEATURE_COLS].values
     y = (df["Close"].shift(-1) > df["Close"]).astype(int).fillna(0).values
-    X_sc_lstm = model.scaler_lstm.transform(X)
-    X_sc_xgb  = model.scaler_xgb.transform(X)
+    X_sc_mlp = model.scaler_mlp.transform(X)
+    X_sc_xgb = model.scaler_xgb.transform(X)
 
     equity      = capital
     daily_start = capital
@@ -639,9 +639,9 @@ def run_backtest(df, model, cfg):
 
         # Predict
         xgb_prob  = model.xgb.predict_proba(X_sc_xgb[i:i+1])[0][1]
-        seq_block = X_sc_lstm[i-seq:i].reshape(1, seq, X.shape[1])
-        lstm_prob = model.lstm.predict(seq_block, verbose=0)[0][0]
-        prob_buy  = model.xgb_weight*xgb_prob + model.lstm_weight*float(lstm_prob)
+        seq_input = X_sc_mlp[i-seq:i].flatten().reshape(1, -1)
+        mlp_prob  = model.mlp.predict_proba(seq_input)[0][1]
+        prob_buy  = model.xgb_weight*xgb_prob + model.mlp_weight*float(mlp_prob)
         prob_sell = 1 - prob_buy
         conf      = max(prob_buy, prob_sell)
 
