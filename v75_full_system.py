@@ -146,7 +146,7 @@ class DerivAPI:
 
     def _ws_call(self, request, key, timeout=30):
         """Generic WebSocket request → returns parsed response field."""
-        url    = f"wss://ws.binaryws.com/websockets/v3?app_id={self.app_id}"
+        url    = "wss://ws.binaryws.com/websockets/v3?app_id=1089"
         result = [None]
         done   = threading.Event()
 
