@@ -670,7 +670,7 @@ def run_backtest(df, model, cfg):
 #  📈  MODULE 7: CHART GENERATOR
 # ──────────────────────────────────────────────────────────────
 
-def generate_chart(df, eq_df, stats, cfg, filename="v75_system_chart.png"):
+def generate_chart(df, eq_df, stats, cfg, filename="/tmp/v75_system_chart.png"):
     log.info("Generating chart...")
     fig = plt.figure(figsize=(16, 13))
     gs  = fig.add_gridspec(4, 1, height_ratios=[3,1,1,1.5], hspace=0.42)
@@ -917,8 +917,8 @@ def main():
     print("═"*50)
 
     # ── Save chart ──
-    chart_path = "/mnt/user-data/outputs/v75_full_system.png"
-    generate_chart(df, eq_df, stats, cfg, filename=chart_path)
+    chart_path = "/tmp/v75_system_chart.png"
+    generate_chart(df, eq_df, stats, cfg, filename="/tmp/v75_system_chart.png")
 
     # ── Save trade log ──
     risk.save_log("trade_log.csv")
