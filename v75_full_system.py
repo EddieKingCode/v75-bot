@@ -438,7 +438,6 @@ class EnsembleModel:
         sp2       = int(len(X_seq_all) * 0.80)
         X_mlp_tr, X_mlp_te = X_seq_all[:sp2], X_seq_all[sp2:]
         y_mlp_tr, y_mlp_te = y_seq[:sp2],     y_seq[sp2:]
-        sw2 = compute_sample_weight("balanced", y_mlp_tr)
         self.mlp = MLPClassifier(
             hidden_layer_sizes=(128, 64, 32),
             activation="relu",
@@ -448,7 +447,7 @@ class EnsembleModel:
             random_state=42,
             verbose=False
         )
-        self.mlp.fit(X_mlp_tr, y_mlp_tr, sample_weight=sw2)
+        self.mlp.fit(X_mlp_tr, y_mlp_tr)
         mlp_acc = accuracy_score(y_mlp_te, self.mlp.predict(X_mlp_te))
         log.info(f"MLP    accuracy  : {mlp_acc*100:.1f}%")
 
