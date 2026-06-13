@@ -152,7 +152,7 @@ class DerivAPI:
 
         def on_open(ws):
             # Authorize first if token provided
-            if self.api_token and self.api_token != "YOUR_API_TOKEN":
+            if self.api_token and self.api_token.strip() not in ["YOUR_API_TOKEN", "", "none", "None"]:
                 ws.send(json.dumps({"authorize": self.api_token}))
             else:
                 ws.send(json.dumps(request))
