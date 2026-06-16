@@ -151,16 +151,22 @@ class DerivAPI:
         done   = threading.Event()
 
         def on_open(ws):
-            # Authorize first if token provided
-            if self.api_token and self.api_token.strip() not in ["YOUR_API_TOKEN", "", "none", "None"]:
-                ws.send(json.dumps({"authorize": self.api_token}))
+            token = self.api_token.strip() if self.api_token else ""
+            if token and token not in ["YOUR_API_TOKEN", "", "none", "None"]:
+                ws.send(json.dumps({"authorize": token}))
             else:
                 ws.send(json.dumps(request))
 
         def on_message(ws, msg):
             data = json.loads(msg)
             if "authorize" in data:
-                ws.send(json.dumps(request))  # send real request after auth
+                auth_result = data.get("authorize", {})
+                if isinstance(auth_result, dict) and "error" in str(data):
+                    log.error(f"Authorization failed: {data}")
+                    done.set(); ws.close()
+                else:
+                    log.info("Deriv authorized successfully")
+                    ws.send(json.dumps(request))
             elif key in data:
                 result[0] = data[key]
                 done.set(); ws.close()
