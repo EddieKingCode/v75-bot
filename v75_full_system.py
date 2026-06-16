@@ -185,6 +185,8 @@ class DerivAPI:
         return result[0]
 
     def fetch_candles(self, symbol, count, granularity):
+        token_preview = (self.api_token[:8] + "..." + self.api_token[-4:]) if self.api_token and len(self.api_token) > 12 else self.api_token
+        log.info(f"DEBUG: Using token: {token_preview} | App ID: {self.app_id}")
         """Fetch OHLC candle history."""
         log.info(f"Fetching {count} candles for {symbol} ({granularity}s)...")
         req = {
